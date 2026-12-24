@@ -16,6 +16,24 @@ the **pence amount**, the same trick as Stripe's magic test amounts:
 | `.99` (e.g. £5.99) | **TIMEOUT** | Reader lost connection / never answers |
 | anything else | **APPROVED** | Fake auth code `DEMO-xxxxxx` issued |
 
+### Held payments (1.2.0, ut-docs#8590)
+
+The entry declares `"hold": true` and the hooks `payment.demo.capture` and
+`payment.demo.release`. A till with held payments switched on asks
+`.authorize` with `"hold": true`. The plugin then answers `"held": true` and
+reference `DEMO-HOLD-<event id>`. The `.13` and `.99` amounts work as above.
+The capture amount picks the capture outcome. For a release, the held amount
+picks it:
+
+| Pence | Capture or release answer |
+|---|---|
+| `.98` | no answer (the till's deadline stops the call: outcome unknown) |
+| `.97` | `still_held`: the hold stands, nothing captured |
+| `.96` | `hold_gone`: the hold ended, nothing captured |
+| anything else | `ok`; a capture reports exactly the amount asked |
+
+A till without held payments ignores the flag and the two hooks.
+
 Every outcome lands in the till's audit trail; approved transactions also
 record a result in plugin storage (`txn:<sale_id>` + `last_txn`) via the
 WASM host functions — this plugin is the first marketplace consumer of

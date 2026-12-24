@@ -59,6 +59,10 @@ type event struct {
 		Method    string `json:"method"`
 		Amount    int64  `json:"amount"`
 		Reference string `json:"reference"`
+		// Held payments (ut-docs#8590).
+		Hold           bool   `json:"hold"`
+		HeldAmount     int64  `json:"held_amount"`
+		TransactionRef string `json:"transaction_ref"`
 	} `json:"payload"`
 }
 
@@ -76,6 +80,11 @@ func main() {
 	// Exit 0 = approved (tender proceeds); non-zero = declined (the till
 	// refuses the sale). The timeout card never answers, so the runtime's
 	// deadline kills us — the dead-reader path.
+	if ev.Type == "payment.demo.capture" || ev.Type == "payment.demo.release" {
+		holdStep(ev)
+		return
+	}
+
 	if ev.Type == "payment.demo.authorize" {
 		switch amount % 100 {
 		case 13:
@@ -87,6 +96,15 @@ func main() {
 			logf("demo-card: simulating terminal timeout (%d minor units)", amount)
 			time.Sleep(30 * time.Second)
 			os.Exit(1)
+		}
+		if ev.Payload.Hold {
+			// A hold: money reserved, nothing taken yet.
+			ref := "DEMO-HOLD-" + ev.ID
+			result, _ := json.Marshal(map[string]any{"outcome": "approved", "held": true, "transaction_ref": ref})
+			_ = store("hold:"+ref, result)
+			logf("demo-card: HELD %d minor units (%s)", amount, ref)
+			_, _ = os.Stdout.Write(append(result, '\n'))
+			return
 		}
 		auth := fmt.Sprintf("DEMO-%06d", amount%1000000)
 		result, _ := json.Marshal(map[string]any{"terminal": "demo", "amount": amount, "outcome": "approved", "auth_code": auth})
@@ -107,4 +125,42 @@ func main() {
 	}
 	logf("demo-card: settled sale %s (%d minor units)", ev.Payload.SaleID, amount)
 	_, _ = os.Stdout.Write(append(result, '\n'))
+}
+
+// holdStep answers payment.demo.capture and payment.demo.release. The pence of
+// the capture amount (release: of the held amount) pick the scenario:
+//
+//	.98 → no answer (the till's deadline kills us: outcome unknown)
+//	.97 → still_held (the hold stands, nothing captured)
+//	.96 → hold_gone  (the hold expired, nothing captured)
+//	else → ok; a capture reports exactly the amount asked
+func holdStep(ev event) {
+	isCapture := ev.Type == "payment.demo.capture"
+	pick := ev.Payload.HeldAmount
+	if isCapture {
+		pick = ev.Payload.Amount
+	}
+	switch pick % 100 {
+	case 98:
+		logf("demo-card: simulating no answer to %s", ev.Type)
+		time.Sleep(60 * time.Second)
+		os.Exit(1)
+	case 97, 96:
+		code := "still_held"
+		if pick%100 == 96 {
+			code = "hold_gone"
+		}
+		out, _ := json.Marshal(map[string]any{"ok": false, "error": code})
+		logf("demo-card: %s answered %s", ev.Type, code)
+		_, _ = os.Stdout.Write(append(out, '\n'))
+		os.Exit(2)
+	}
+	answer := map[string]any{"ok": true}
+	if isCapture {
+		answer["captured_amount"] = ev.Payload.Amount
+	}
+	out, _ := json.Marshal(answer)
+	_ = store(ev.ID, out) // the event id: the same id is the same step
+	logf("demo-card: %s ok (%s)", ev.Type, ev.Payload.TransactionRef)
+	_, _ = os.Stdout.Write(append(out, '\n'))
 }

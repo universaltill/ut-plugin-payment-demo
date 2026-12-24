@@ -1,8 +1,8 @@
 {
   "id": "com.universaltill.payment-demo",
   "name": "Demo Card Terminal",
-  "version": "1.1.2",
-  "description": "Simulated card terminal with deterministic test outcomes that really decline: authorization runs BEFORE the sale completes. The pence amount picks the scenario — .13 declines (sale stops), .99 times out, anything else approves.",
+  "version": "1.2.0",
+  "description": "Simulated card terminal with deterministic test outcomes that really decline: authorization runs BEFORE the sale completes. The pence amount picks the scenario \u2014 .13 declines (sale stops), .99 times out, anything else approves. Can also hold money and capture or release it later (a till with held payments switched on).",
   "author": "Universal Till",
   "website": "https://universaltill.com",
   "canonical_type": "payment",
@@ -23,7 +23,10 @@
       "key": "demo_card",
       "label": "Demo Card",
       "sort_order": 5,
-      "trigger_event": "payment.demo.requested"
+      "trigger_event": "payment.demo.requested",
+      "config": {
+        "hold": true
+      }
     }
   ],
   "entrypoint": "./bin/plugin.wasm",
@@ -35,6 +38,14 @@
     {
       "event": "payment.demo.requested",
       "action": "demo.settle"
+    },
+    {
+      "event": "payment.demo.capture",
+      "action": "demo.capture"
+    },
+    {
+      "event": "payment.demo.release",
+      "action": "demo.release"
     }
   ]
 }
